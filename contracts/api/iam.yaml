@@ -1,0 +1,380 @@
+openapi: 3.0.3
+info:
+  title: olekara IAM
+  version: 1.0.0
+  description: Accounts, device sessions, and who may do what in a chat.
+servers:
+  - url: /
+security:
+  - bearer: []
+tags:
+  - name: users
+  - name: sessions
+  - name: chats
+  - name: blocks
+paths:
+  /v1/users:
+    post:
+      tags: [users]
+      operationId: signUp
+      summary: Create an account
+      description: Answers 422 `AUTH_PASSWORD_COMMON` when the password is easy to guess.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+    get:
+      tags: [users]
+      operationId: findUser
+      summary: Find a user by exact username
+      parameters:
+        - name: username
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/Username" }
+      responses:
+        "200":
+          description: Found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+  /v1/sessions:
+    post:
+      tags: [sessions]
+      operationId: logIn
+      summary: Log in on a device
+      description: Replaces any earlier session on the same device. The token is shown only once.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LogIn" }
+      responses:
+        "201":
+          description: Logged in.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NewSession" }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+    get:
+      tags: [sessions]
+      operationId: listSessions
+      summary: List the devices you are logged in on
+      responses:
+        "200":
+          description: Live sessions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionList" }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+    delete:
+      tags: [sessions]
+      operationId: logOutEverywhere
+      summary: Log out every device
+      responses:
+        "204": { description: Logged out. }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+  /v1/sessions/{session_id}:
+    delete:
+      tags: [sessions]
+      operationId: logOut
+      summary: Log out one device
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { $ref: "common.yaml#/components/schemas/Id" }
+      responses:
+        "204": { description: Logged out. }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+  /v1/chats:
+    post:
+      tags: [chats]
+      operationId: createChat
+      summary: Start a chat
+      description: >-
+        The creator of a group or broadcast becomes its first admin. A direct chat is reused if it
+        exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewChat" }
+      responses:
+        "200":
+          description: The direct chat already existed.
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Chat" }
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Chat" }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+  /v1/chats/{chat_id}:
+    parameters:
+      - $ref: "common.yaml#/components/parameters/ChatId"
+    get:
+      tags: [chats]
+      operationId: getChat
+      summary: Get a chat you are in, or any broadcast
+      responses:
+        "200":
+          description: The chat.
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Chat" }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+    patch:
+      tags: [chats]
+      operationId: updateChat
+      summary: Change a group's title or who may add people (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatChange" }
+      responses:
+        "200":
+          description: The changed chat.
+          content:
+            application/json:
+              schema: { $ref: "common.yaml#/components/schemas/Chat" }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+  /v1/chats/{chat_id}/members:
+    parameters:
+      - $ref: "common.yaml#/components/parameters/ChatId"
+    get:
+      tags: [chats]
+      operationId: listMembers
+      summary: List a chat's members
+      parameters:
+        - $ref: "common.yaml#/components/parameters/After"
+        - $ref: "common.yaml#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of members.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberPage" }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+    post:
+      tags: [chats]
+      operationId: addMembers
+      summary: Add people to a group (admins, or members if add_policy allows)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserIds" }
+      responses:
+        "204": { description: Added. People already in the group are left as they are. }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+  /v1/chats/{chat_id}/members/{user_id}:
+    parameters:
+      - $ref: "common.yaml#/components/parameters/ChatId"
+      - $ref: "common.yaml#/components/parameters/UserId"
+    patch:
+      tags: [chats]
+      operationId: setRole
+      summary: Promote or dismiss an admin (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleChange" }
+      responses:
+        "204": { description: Changed. }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+    delete:
+      tags: [chats]
+      operationId: removeMember
+      summary: Remove someone (admins), or leave by naming yourself
+      description: >-
+        The creator cannot be removed. When the last admin leaves, the longest-standing member
+        becomes admin.
+      responses:
+        "204": { description: Removed. Access has already ended. }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+  /v1/chats/{chat_id}/bans/{user_id}:
+    parameters:
+      - $ref: "common.yaml#/components/parameters/ChatId"
+      - $ref: "common.yaml#/components/parameters/UserId"
+    put:
+      tags: [chats]
+      operationId: banUser
+      summary: Stop someone from sending in a broadcast (admins)
+      description: They can still watch. The creator cannot be banned.
+      responses:
+        "204": { description: Banned. }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+    delete:
+      tags: [chats]
+      operationId: unbanUser
+      summary: Let someone send in a broadcast again (admins)
+      responses:
+        "204": { description: Unbanned. }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+  /v1/blocks:
+    get:
+      tags: [blocks]
+      operationId: listBlocks
+      summary: List the people you blocked
+      parameters:
+        - $ref: "common.yaml#/components/parameters/After"
+        - $ref: "common.yaml#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of blocked users.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserIdPage" }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+  /v1/blocks/{user_id}:
+    parameters:
+      - $ref: "common.yaml#/components/parameters/UserId"
+    put:
+      tags: [blocks]
+      operationId: blockUser
+      summary: Block someone
+      description: Neither person can send in their direct chat. Shared groups are unaffected.
+      responses:
+        "204": { description: Blocked. }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+    delete:
+      tags: [blocks]
+      operationId: unblockUser
+      summary: Unblock someone
+      responses:
+        "204": { description: Unblocked. }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearer: { $ref: "common.yaml#/components/securitySchemes/bearer" }
+  schemas:
+    Username:
+      type: string
+      pattern: ^[a-z0-9_]{3,32}$
+    Password:
+      type: string
+      format: password
+      minLength: 8
+      maxLength: 64
+      description: Eight is short for password-only login, so attempts are limited per username.
+    Credentials:
+      type: object
+      required: [username, password]
+      properties:
+        username: { $ref: "#/components/schemas/Username" }
+        password: { $ref: "#/components/schemas/Password" }
+    User:
+      type: object
+      required: [user_id, username]
+      properties:
+        user_id: { $ref: "common.yaml#/components/schemas/Id" }
+        username: { $ref: "#/components/schemas/Username" }
+    LogIn:
+      type: object
+      required: [username, password, device_id, device_name]
+      properties:
+        username: { $ref: "#/components/schemas/Username" }
+        password: { $ref: "#/components/schemas/Password" }
+        device_id: { $ref: "common.yaml#/components/schemas/Id" }
+        device_name: { type: string, minLength: 1, maxLength: 64 }
+    Session:
+      type: object
+      required: [session_id, device_id, device_name, created_at, expires_at, current]
+      properties:
+        session_id: { $ref: "common.yaml#/components/schemas/Id" }
+        device_id: { $ref: "common.yaml#/components/schemas/Id" }
+        device_name: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        current: { type: boolean, description: True for the session making this call. }
+    NewSession:
+      type: object
+      required: [token, user_id, session]
+      properties:
+        token: { type: string }
+        user_id: { $ref: "common.yaml#/components/schemas/Id" }
+        session: { $ref: "#/components/schemas/Session" }
+    SessionList:
+      type: object
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items: { $ref: "#/components/schemas/Session" }
+    NewChat:
+      type: object
+      required: [kind, member_ids]
+      properties:
+        kind: { $ref: "common.yaml#/components/schemas/ChatKind" }
+        title: { $ref: "#/components/schemas/Title" }
+        member_ids:
+          type: array
+          maxItems: 100
+          description: Exactly one for a direct chat. Add more later in further calls.
+          items: { $ref: "common.yaml#/components/schemas/Id" }
+    ChatChange:
+      type: object
+      minProperties: 1
+      properties:
+        title: { $ref: "#/components/schemas/Title" }
+        add_policy: { $ref: "common.yaml#/components/schemas/AddPolicy" }
+    Title:
+      type: string
+      minLength: 1
+      maxLength: 100
+    Role:
+      type: string
+      enum: [admin, member]
+    RoleChange:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+    Member:
+      type: object
+      required: [user_id, role, joined_at]
+      properties:
+        user_id: { $ref: "common.yaml#/components/schemas/Id" }
+        role: { $ref: "#/components/schemas/Role" }
+        joined_at: { type: string, format: date-time }
+    MemberPage:
+      type: object
+      required: [members]
+      properties:
+        members:
+          type: array
+          items: { $ref: "#/components/schemas/Member" }
+        next: { $ref: "common.yaml#/components/schemas/Id" }
+    UserIds:
+      type: object
+      required: [user_ids]
+      properties:
+        user_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: "common.yaml#/components/schemas/Id" }
+    UserIdPage:
+      type: object
+      required: [user_ids]
+      properties:
+        user_ids:
+          type: array
+          items: { $ref: "common.yaml#/components/schemas/Id" }
+        next: { $ref: "common.yaml#/components/schemas/Id" }

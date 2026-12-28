@@ -1,0 +1,103 @@
+id,area,task,status,priority,depends_on,notes
+1,setup,Write CLAUDE.md ground rules,done,P0,,
+2,docs,Capture architecture spec + invariants into CLAUDE.md section 9,done,P0,1,
+3,docs,Draw topology / write path / backfill / status / suppression / id diagrams,done,P0,2,the README has the diagram now
+4,setup,Stack decision — Elixir WS gateway + separate Go API gateway; all stores mocked,done,P0,3,user confirmed
+5,setup,Pin versions from docs — Elixir 1.20.4 OTP 28 Phoenix 1.8.13 Go 1.24.2,done,P0,4,
+6,setup,Install Erlang/OTP + Elixir via official install.bat,done,P0,5,C: drive only 11G free
+7,docs,Update topology diagram for two-gateway split,done,P1,4,
+8,ports,Define MessageStore / WatermarkStore / Bus / Fanout / Clock interfaces,done,P0,6,narrow — only what we use
+9,errors,Error code registry + typed error with code/cause/context,done,P0,6,one file; no inline codes
+10,errors,Edge mapping code -> HTTP/WS status,done,P1,9,core stays transport-agnostic
+11,log,Structured logger — redaction by default; log-once-at-decision-layer,done,P0,9,Go redacts by key; Elixir logs codes only and never payloads
+12,mocks,Research pinned-version docs — pgx / franz-go or sarama / redis client semantics,done,P0,6,record URLs in mock headers
+13,cql,Write the real CQL and SQL once — flush order / USING TIMESTAMP seq / bucketed range scan / identity schema,done,P0,12,schema.cql and schema.sql; the SQL is type-checked by sqlc but has never run
+14,mocks,In-memory MessageStore — silent overwrite like ScyllaDB; message_ids and chat_heads tables,done,P0,13,must not reject duplicates: the consumer has to
+15,mocks,In-memory WatermarkStore — highest timestamp wins,done,P0,13,
+16,mocks,In-memory Bus — partition by chat_id · offsets · redelivery of uncommitted,done,P0,12,must prove single-writer + ack-after-flush
+17,mocks,In-memory Fanout — returns subscriber count · error injection,done,P0,12,0 subscribers != error
+18,mocks,Fault injection switches — timeout / conflict / not-found / rate-limit,done,P1,16,shared by tests and dev runtime
+19,wiring,Single factory choosing real vs mock adapters from env,done,P0,8,no if-mock in business code
+20,consumer,seq assignment — single writer per chat_id; skip ids found in message_ids,done,P0,16,invariant 1
+21,consumer,Flush each poll in order messages / message_ids / chat_heads + ack last,done,P0,20,invariant 2; test a crash between every pair of steps
+22,consumer,Publish payload + per-participant notify (unconditional),done,P0,17,
+23,consumer,Redis publish failure policy — 0 subs vs error; backoff; dead-letter,done,P0,22,three tries then the batch is saved anyway; no dead letter because history serves it
+24,status,Receipt coalescing window,done,P1,15,one update per user and chat for each poll
+25,status,Watermark write USING TIMESTAMP seq + publish update,done,P0,15,invariant 10
+26,ws-gw,Phoenix project skeleton + channel topology,done,P0,6,elixir
+27,ws-gw,WS termination + authN + membership validation,done,P0,26,
+28,ws-gw,Produce inbound to messages topic keyed by chat_id,done,P0,27,
+29,ws-gw,Subscription set per socket; unsubscribe on terminate/2,done,P0,27,
+30,ws-gw,Notify suppression using local subscription set,done,P0,29,invariant 4 — never move to Go
+31,ws-gw,Subscribe-before-fetch on chat open and reconnect,done,P0,29,invariant 3
+32,api-gw,Go HTTP gateway skeleton + middleware (authN / request_id / error mapping),done,P0,10,
+33,api-gw,Non-WS API surface — api/gateway.yaml,done,P1,32,inbox + history + send
+34,api-gw,Bounded backfill endpoint seq > last_seen + pagination,done,P0,14,never unbounded on cold device
+35,client,Contiguous-run cursor tracking (not max seq),todo,P1,34,invariant 6
+36,test,Contract suite run against mock and real adapter,done,P0,16,pass on the mocks; on protocol fakes; and on real systems with cluster/test.sh
+37,test,Invariant tests — redelivery keeps the same seq / loss-free reconnect / out-of-order receipts / a member cannot overwrite another's message,done,P0,36,
+38,test,Error-path coverage — one test per error code,done,P1,9,RECEIPT_AHEAD never leaves receipt-writer so only its behaviour is tested
+39,iam,go-iam service skeleton — sole owner of identity store,done,P0,9,identity + access in one service
+40,iam,Signup / login / logout endpoints + password hashing,done,P0,39,never log or return credentials
+41,iam,Opaque access token issue — hashed at rest; session bound to device_id,done,P0,39,invariants 14-15
+42,iam,POST /sessions/verify — one call per WS connect returns user/session/device,done,P0,41,invariant 13
+43,mocks,In-memory identity store — unique username/email conflict shape,done,P0,39,owned by go-iam only
+44,iam,Membership API + cache with synchronous invalidation on leave,done,P0,39,no cache in go-iam: access is a primary-key lookup so a removal is immediate
+45,rules,Record store-ownership rule + revised data-path framing in CLAUDE.md,done,P0,,
+46,iam,Logout pub/sub on user:{uid}:control + pod-side socket kill,done,P0,41,invariant 16 — closes the live-socket gap
+47,iam,Device session listing — GET /sessions returns devices + last seen,done,P0,41,user-facing device manager
+48,iam,DELETE /sessions/{id} — revoke one device; and revoke-all variant,done,P0,47,
+49,ws-gw,Map socket to {user session device} and subscribe user:{uid}:control,done,P0,42,pod-local state
+50,api-gw,Session cache in api-gateway evicted by control event,todo,P1,46,v1 asks iam on every request; add only if load tests need it
+51,wiring,One process per service; no combined binary,done,P0,19,go/cmd/matadu is gone
+52,ws-gw,Generate Phoenix project (no ecto/html/assets),done,P0,6,
+53,ws-gw,Elixir-side ports + mocks for auth / bus / fanout,done,P0,52,same swap rule as Go
+54,test,End-to-end test of all services as separate processes,done,P0,51,e2e/; also kills the message writer and restarts Redis
+55,adapters,ScyllaDB adapter implementing MessageStore + WatermarkStore,done,P1,13,tested on scyllafake only
+56,adapters,Kafka adapter (franz-go) implementing Bus,done,P1,16,tested on kfake only
+57,adapters,Redis Fanout adapter for Go — sharded Pub/Sub via rueidis,done,P1,17,tested on redisfake only
+58,iam,Postgres adapter implementing IdentityStore,done,P1,43,sqlc + pgx; never run against a server; set TEST_DATABASE_URL to run the contract suite
+59,security,Service API key on all cross-service endpoints (X-Api-Key),done,P0,,invariant 20; go-iam /svc split
+60,security,Membership writes require an authenticated member,done,P0,59,invariant 21 — was fully open
+61,security,Login rate limiting per username,done,P0,,invariant 23
+62,api-gw,Backward pagination via before_seq,done,P0,34,invariant 19
+63,validation,UUIDv7 validation at gateway and consumer,done,P1,,invariant 22
+64,validation,Payload size cap enforced on the Go ingest path,done,P1,,MSG_TOO_LARGE was registered but unused
+65,iam,Chat creation as an explicit concept (creator / created_at),done,P0,60,admins need a creator
+66,test,Tests for the Elixir Iam.Http adapter,done,P2,53,real adapter is still untested
+67,security,Membership check on receipts,done,P0,60,outsider could inject fake read watermarks into any chat
+68,security,membership_revoked control event unsubscribes live sockets,done,P0,67,removal previously never reached an open socket
+69,ws-gw,Cache membership in the socket process — event-evicted with a TTL backstop,done,P0,68,control event evicts; the batched re-check is the backstop
+70,docs,Database split — ScyllaDB for chat data; Postgres for identity with Citus later,done,P0,,spec and both diagrams updated
+71,infra,Test cluster on one cloud VM — Kafka 1 / ScyllaDB 1 / Redis 3 / Postgres 1,done,P1,70,never on the laptop; cluster/compose.yaml; Prometheus and a Kafka exporter included because a dead writer cannot report its own lag
+72,setup,Clear out the 2025 code before the build starts,done,P0,70,api_gateway cache gateway socket_gateway
+73,adapters,Our own sharded Pub/Sub client for Elixir,done,P0,17,libraries: Redix.Protocol and Redix.Cluster.hash_slot
+74,test,Sharded client tests — confirm before return / reconnect / moved slot / dead subscriber / gap report,done,P0,73,against a three-shard fake over real sockets
+75,ws-gw,Handle a Redis gap — send a gap event + re-check sessions and memberships,done,P0,73,gap is sent per topic
+76,setup,Style rules + linter configs + CI for Go / Elixir / shell / Actions,done,P0,,proven on good and bad samples
+77,setup,Move Go 1.24.2 to a supported release,done,P0,5,Go 1.27.5; Phoenix 1.8.19 because 1.8.13 has three CVEs
+78,docs,Client rules — docs/client-rules.md,done,P0,,we ship no client
+79,ws-gw,murmur2 partitioner for the Elixir producer,done,P0,28,brod defaults to phash2; Go and Elixir tests share the vectors from Kafka UtilsTest
+80,ws-gw,Reply to every send — ok after the Kafka ack or error with code and retryable,done,P0,28,invariant 22a
+81,security,Socket lifetime — close at session expiry; periodic batched re-check; identity only from the socket,done,P0,49,invariants 13a and 13b
+82,docs,Every tunable limit and timeout is a setting,done,P0,,docs/settings.md; guesses are marked there for whoever runs load tests
+83,setup,Protobuf schema for Kafka records and Redis events — generated for Go and Elixir,done,P0,,brings its formatter and linter
+84,consumer,Member list for notify — from go-iam /svc with a short cache,done,P0,44,stale entry means one ping without a body
+85,api-gw,Return the chat watermarks with the first page of history,done,P0,34,how a phone draws ticks for messages already sent
+86,iam,Chat management REST — add / remove / leave / roles / block,done,P0,44,needs who-may-do-what rules; reopens task 65 because an admin needs an owner
+88,docs,API contracts — OpenAPI for REST + AsyncAPI for the WebSocket + Protobuf,done,P0,,Go server and client code is generated from them
+87,ws-gw,Broadcast chats for live streams — own topic; combined frames; slow mode,done,P2,86,spec in Chat kinds
+89,ws-gw,Cut off sockets that read too slowly,done,P0,27,1 MiB of unwritten events per socket; the client reconnects and fetches
+90,security,Rate limit sends and receipts per user on both gateways,done,P0,27,50 sends and 300 receipts per 10 s; counted per gateway process and not across them
+91,infra,Health endpoints and metrics for every service,done,P1,,own port; metrics need METRICS_API_KEY
+92,setup,One top-level folder per service named after its job,done,P0,,five services; contracts/ and libs/ are shared
+93,infra,Dockerfile per service,done,P0,92,built and linted in CI
+94,test,Break each rule on purpose and check that a test fails,done,P0,37,found 7 unguarded rules; now covered
+95,iam,Password minimum lowered from 15 to 8,done,P1,,NIST asks for 15 without a second factor; attempts are limited per username
+96,iam,Refuse common and breached passwords,done,P1,95,a list inside iam; no call to an outside service
+97,adapters,Credentials and TLS for Kafka / ScyllaDB / Redis,todo,P0,71,needed before anything leaves a private network; Redis 8.12 needs tls-cluster yes
+98,iam,Delete expired sessions and old login windows,done,P1,58,every CLEANUP_INTERVAL and in batches; the SQL has never run on a server
+101,ws-gateway,A plain web request crashed instead of getting a 404,done,P1,,anyone could fill the log with it
+102,docs,README for the project,done,P0,,features first; marked in progress
+103,docs,Remove the HTML architecture pages,done,P1,,
+104,docs,MIT licence,done,P0,,

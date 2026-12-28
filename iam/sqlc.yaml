@@ -1,0 +1,24 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/postgres/schema.sql
+    queries: internal/postgres/queries.sql
+    gen:
+      go:
+        package: queries
+        out: internal/postgres/queries
+        sql_package: pgx/v5
+        output_db_file_name: db.gen.go
+        output_models_file_name: models.gen.go
+        output_files_suffix: .gen.go
+        overrides:
+          - db_type: uuid
+            go_type: { import: uuid, type: UUID }
+          - db_type: timestamptz
+            go_type: time.Time
+          - column: chats.kind
+            go_type: github.com/Manoj250/olekara/iam/internal/iam.Kind
+          - column: chats.add_policy
+            go_type: github.com/Manoj250/olekara/iam/internal/iam.Policy
+          - column: chat_members.role
+            go_type: github.com/Manoj250/olekara/iam/internal/iam.Role

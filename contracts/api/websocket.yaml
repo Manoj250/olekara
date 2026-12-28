@@ -1,0 +1,147 @@
+asyncapi: 3.0.0
+info:
+  title: olekara WebSocket
+  version: 1.0.0
+  description: >-
+    Phoenix Channels, JSON serializer version 2.0.0. Every frame is
+    `[join_ref, ref, topic, event, payload]`. The token goes in Phoenix's `authToken` option,
+    never in the URL. Send, join and receipt frames get a `phx_reply` with status `ok` or `error`.
+    `REQUEST_LIMITED` means the user sent too much; it clears within seconds. Broadcasts allow
+    fewer messages per user than other chats. A client that reads
+    too slowly is disconnected without a frame, and should reconnect and fetch.
+servers:
+  production:
+    host: ws.example.com
+    pathname: /socket/websocket
+    protocol: wss
+defaultContentType: application/json
+channels:
+  inbox:
+    address: inbox
+    description: Join once after connecting. Carries everything not tied to an open chat.
+    messages:
+      receipt: { $ref: "#/components/messages/Receipt" }
+      notify: { $ref: "#/components/messages/Notify" }
+      gap: { $ref: "#/components/messages/Gap" }
+      sessionEnded: { $ref: "#/components/messages/SessionEnded" }
+  chat:
+    address: chat:{chat_id}
+    description: Join when a chat is opened. The join reply means live events are flowing.
+    parameters:
+      chat_id: { description: UUIDv7 of the chat. }
+    messages:
+      send: { $ref: "#/components/messages/Send" }
+      message: { $ref: "#/components/messages/ChatMessage" }
+      messages: { $ref: "#/components/messages/BroadcastFrame" }
+      watermark: { $ref: "#/components/messages/Watermark" }
+      gap: { $ref: "#/components/messages/Gap" }
+operations:
+  sendMessage:
+    action: receive
+    security: [{ $ref: "#/components/securitySchemes/token" }]
+    channel: { $ref: "#/channels/chat" }
+    messages: [{ $ref: "#/channels/chat/messages/send" }]
+  sendReceipt:
+    action: receive
+    security: [{ $ref: "#/components/securitySchemes/token" }]
+    channel: { $ref: "#/channels/inbox" }
+    messages: [{ $ref: "#/channels/inbox/messages/receipt" }]
+  pushChatEvents:
+    action: send
+    security: [{ $ref: "#/components/securitySchemes/token" }]
+    channel: { $ref: "#/channels/chat" }
+    messages:
+      - $ref: "#/channels/chat/messages/message"
+      - $ref: "#/channels/chat/messages/messages"
+      - $ref: "#/channels/chat/messages/watermark"
+      - $ref: "#/channels/chat/messages/gap"
+  pushInboxEvents:
+    action: send
+    security: [{ $ref: "#/components/securitySchemes/token" }]
+    channel: { $ref: "#/channels/inbox" }
+    messages:
+      - $ref: "#/channels/inbox/messages/notify"
+      - $ref: "#/channels/inbox/messages/gap"
+      - $ref: "#/channels/inbox/messages/sessionEnded"
+components:
+  securitySchemes:
+    token: { type: http, scheme: bearer }
+  messages:
+    Send:
+      name: send
+      summary: Replies ok once the log has it, or error with code and retryable.
+      payload:
+        type: object
+        required: [msg_id, payload]
+        properties:
+          msg_id: { $ref: "#/components/schemas/Id" }
+          payload: { type: string, contentEncoding: base64, maxLength: 87384 }
+    ChatMessage:
+      name: message
+      summary: One message in a direct chat or a group.
+      payload: { $ref: "#/components/schemas/Message" }
+    BroadcastFrame:
+      name: messages
+      summary: Recent messages in a broadcast. Under load some are left out; history has them all.
+      payload:
+        type: object
+        required: [messages]
+        properties:
+          messages:
+            type: array
+            minItems: 1
+            items: { $ref: "#/components/schemas/Message" }
+    Watermark:
+      name: watermark
+      summary: Someone received or read up to a seq.
+      payload:
+        type: object
+        required: [user_id, kind, seq]
+        properties:
+          user_id: { $ref: "#/components/schemas/Id" }
+          kind: { $ref: "#/components/schemas/ReceiptKind" }
+          seq: { $ref: "#/components/schemas/Seq" }
+    Receipt:
+      name: receipt
+      summary: Send only the highest seq. Broadcasts take no receipts.
+      payload:
+        type: object
+        required: [chat_id, kind, seq]
+        properties:
+          chat_id: { $ref: "#/components/schemas/Id" }
+          kind: { $ref: "#/components/schemas/ReceiptKind" }
+          seq: { $ref: "#/components/schemas/Seq" }
+    Notify:
+      name: notify
+      summary: A chat you do not have open has a new message.
+      payload:
+        type: object
+        required: [chat_id, seq]
+        properties:
+          chat_id: { $ref: "#/components/schemas/Id" }
+          seq: { $ref: "#/components/schemas/Seq" }
+    Gap:
+      name: gap
+      summary: Live events may have been missed. Fetch when it suits you. Broadcasts never send it.
+      payload: { type: object }
+    SessionEnded:
+      name: session_ended
+      summary: Logged out or expired. The socket closes next. Do not reconnect.
+      payload:
+        type: object
+        required: [code]
+        properties:
+          code: { type: string }
+  schemas:
+    Id: { type: string, format: uuid }
+    Seq: { type: integer, minimum: 1 }
+    Message:
+      type: object
+      required: [seq, msg_id, sender_id, payload, created_at]
+      properties:
+        seq: { $ref: "#/components/schemas/Seq" }
+        msg_id: { $ref: "#/components/schemas/Id" }
+        sender_id: { $ref: "#/components/schemas/Id" }
+        payload: { type: string, contentEncoding: base64 }
+        created_at: { type: string, format: date-time }
+    ReceiptKind: { type: string, enum: [delivered, read] }

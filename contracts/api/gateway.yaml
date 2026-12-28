@@ -1,0 +1,129 @@
+openapi: 3.0.3
+info:
+  title: olekara API gateway
+  version: 1.0.0
+  description: Chat history and the home screen. Live events use the WebSocket.
+servers:
+  - url: /
+security:
+  - bearer: []
+tags:
+  - name: inbox
+  - name: messages
+paths:
+  /v1/inbox:
+    get:
+      tags: [inbox]
+      operationId: listInbox
+      summary: List your chats with the last message and unread count
+      description: >-
+        Pages come in a stable order. Sort by last message on the device. Broadcasts have no read
+        receipts, so their unread count is always 0.
+      parameters:
+        - $ref: "common.yaml#/components/parameters/After"
+        - $ref: "common.yaml#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of chats.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InboxPage" }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+  /v1/chats/{chat_id}/messages:
+    parameters:
+      - $ref: "common.yaml#/components/parameters/ChatId"
+    get:
+      tags: [messages]
+      operationId: listMessages
+      summary: Read history
+      description: >-
+        With no cursor, returns the newest page and the watermarks. `after_seq` catches up,
+        `before_seq` scrolls back. Sending both is an error.
+      parameters:
+        - name: after_seq
+          in: query
+          schema: { type: integer, format: int64, minimum: 0 }
+        - name: before_seq
+          in: query
+          schema: { type: integer, format: int64, minimum: 1 }
+        - $ref: "common.yaml#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Messages in ascending `seq`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessagePage" }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+    post:
+      tags: [messages]
+      operationId: sendMessage
+      summary: Send without a WebSocket
+      description: Answers 429 `REQUEST_LIMITED` when the user sends too fast. Retry later.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewMessage" }
+      responses:
+        "202": { description: Stored in the log. Its seq arrives with the live event or history. }
+        default: { $ref: "common.yaml#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearer: { $ref: "common.yaml#/components/securitySchemes/bearer" }
+  schemas:
+    Payload:
+      type: string
+      format: byte
+      minLength: 1
+      maxLength: 87384
+      description: Opaque base64. 87384 characters is 64 KiB of bytes.
+    NewMessage:
+      type: object
+      required: [msg_id, payload]
+      properties:
+        msg_id: { $ref: "common.yaml#/components/schemas/Id" }
+        payload: { $ref: "#/components/schemas/Payload" }
+    Message:
+      type: object
+      required: [seq, msg_id, sender_id, payload, created_at]
+      properties:
+        seq: { type: integer, format: int64 }
+        msg_id: { $ref: "common.yaml#/components/schemas/Id" }
+        sender_id: { $ref: "common.yaml#/components/schemas/Id" }
+        payload: { $ref: "#/components/schemas/Payload" }
+        created_at: { type: string, format: date-time }
+    Watermark:
+      type: object
+      required: [user_id, last_delivered_seq, last_read_seq]
+      properties:
+        user_id: { $ref: "common.yaml#/components/schemas/Id" }
+        last_delivered_seq: { type: integer, format: int64 }
+        last_read_seq: { type: integer, format: int64 }
+    MessagePage:
+      type: object
+      required: [messages, has_more]
+      properties:
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/Message" }
+        has_more: { type: boolean }
+        watermarks:
+          type: array
+          description: Only on the newest page, and only in chats small enough to show ticks.
+          items: { $ref: "#/components/schemas/Watermark" }
+    InboxItem:
+      type: object
+      required: [chat, last_seq, unread_count]
+      properties:
+        chat: { $ref: "common.yaml#/components/schemas/Chat" }
+        last_seq: { type: integer, format: int64 }
+        unread_count: { type: integer, format: int64 }
+        last_message: { $ref: "#/components/schemas/Message" }
+    InboxPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/InboxItem" }
+        next: { $ref: "common.yaml#/components/schemas/Id" }

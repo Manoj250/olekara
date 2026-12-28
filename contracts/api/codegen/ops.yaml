@@ -1,0 +1,9 @@
+package: opsapi
+output: ../../libs/go/ops/opsapi/api.gen.go
+generate:
+  std-http-server: true
+  embedded-spec: true
+output-options:
+  skip-prune: true
+import-mapping:
+  common.yaml: github.com/Manoj250/olekara/libs/go/commonapi

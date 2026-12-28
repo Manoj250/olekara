@@ -1,0 +1,9 @@
+package: iamapi
+output: ../../libs/go/iamclient/iamapi/api.gen.go
+generate:
+  models: true
+  client: true
+output-options:
+  skip-prune: true
+import-mapping:
+  common.yaml: github.com/Manoj250/olekara/libs/go/commonapi

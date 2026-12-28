@@ -1,0 +1,189 @@
+name: olekara
+
+x-images:
+  redis: &redis-image redis:8.12.2-alpine3.23@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+  kafka: &kafka-image apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+  scylla: &scylla-image scylladb/scylla:2026.1.18@sha256:f4e0ac23337e471538ff3408edd297ddd593fee5b56134f6c3b5db3455a314fb
+
+x-settings:
+  keys: &keys
+    SERVICE_API_KEY: ${SERVICE_API_KEY:?}
+    METRICS_API_KEY: ${METRICS_API_KEY:?}
+  iam: &iam { IAM_URL: "http://iam:8081" }
+  kafka: &kafka { KAFKA_BROKERS: "172.30.0.10:9092" }
+  redis: &redis { REDIS_NODES: "172.30.0.21:6379,172.30.0.22:6379,172.30.0.23:6379" }
+  scylla: &scylla { SCYLLA_HOSTS: 172.30.0.11, SCYLLA_DATACENTER: datacenter1 }
+
+x-redis-node: &redis-node
+  image: *redis-image
+  # Only this private network reaches Redis; anywhere else needs passwords and tls-cluster.
+  command:
+    - redis-server
+    - --cluster-enabled yes
+    - --cluster-bus-port-protected-mode no
+    - --protected-mode no
+    - --save ""
+  healthcheck: { test: [CMD, redis-cli, ping], interval: 1s, timeout: 3s, retries: 30 }
+
+x-service: &service
+  # A store can still refuse connections for a moment after its setup.
+  restart: on-failure:10
+  depends_on:
+    topics: { condition: service_completed_successfully }
+    keyspace: { condition: service_completed_successfully }
+    redis-cluster: { condition: service_completed_successfully }
+    postgres: { condition: service_healthy }
+
+services:
+  kafka:
+    image: *kafka-image
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://172.30.0.10:9092
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: -Xms1g -Xmx1g
+    healthcheck:
+      test: [CMD, /opt/kafka/bin/kafka-topics.sh, --bootstrap-server, "localhost:9092", --list]
+      interval: 5s
+      timeout: 20s
+      retries: 30
+    networks: { default: { ipv4_address: 172.30.0.10 } }
+
+  topics:
+    image: *kafka-image
+    entrypoint: [bash, -euc]
+    command:
+      - |
+        for topic in messages broadcast receipts; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --topic "$$topic" --partitions 64 --replication-factor 1
+        done
+    depends_on: { kafka: { condition: service_healthy } }
+
+  scylla:
+    image: *scylla-image
+    command: --smp 1 --memory 2G --overprovisioned 1 --developer-mode 1
+    healthcheck:
+      test: [CMD, cqlsh, --execute, SELECT key FROM system.local]
+      interval: 5s
+      timeout: 20s
+      retries: 30
+    networks: { default: { ipv4_address: 172.30.0.11 } }
+
+  keyspace:
+    image: *scylla-image
+    entrypoint: [bash, -euc]
+    command:
+      - |
+        if ! cqlsh scylla --execute "DESCRIBE KEYSPACE chat" > /dev/null; then
+          cqlsh scylla --execute "CREATE KEYSPACE chat WITH replication =
+            {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}"
+          cqlsh scylla --keyspace chat --file /schema.cql
+        fi
+    volumes: ["../libs/go/chat/scylla/schema.cql:/schema.cql:ro"]
+    depends_on: { scylla: { condition: service_healthy } }
+
+  postgres:
+    image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment: { POSTGRES_DB: iam, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}" }
+    volumes: ["../iam/internal/postgres/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro"]
+    # The server that runs the schema listens on no address, so this waits for the real one.
+    healthcheck:
+      test: [CMD, pg_isready, --host, 127.0.0.1, --username, postgres]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+    networks: { default: { ipv4_address: 172.30.0.12 } }
+
+  redis-1:
+    <<: *redis-node
+    networks: { default: { ipv4_address: 172.30.0.21 } }
+  redis-2:
+    <<: *redis-node
+    networks: { default: { ipv4_address: 172.30.0.22 } }
+  redis-3:
+    <<: *redis-node
+    networks: { default: { ipv4_address: 172.30.0.23 } }
+
+  redis-cluster:
+    image: *redis-image
+    entrypoint: [sh, -euc]
+    command:
+      - |
+        ready() { redis-cli -h "$$1" cluster info | grep -q cluster_state:ok; }
+        ready redis-1 || redis-cli --cluster-yes --cluster create \
+          172.30.0.21:6379 172.30.0.22:6379 172.30.0.23:6379
+        for node in redis-1 redis-2 redis-3; do
+          timeout 30 sh -c "until redis-cli -h $$node cluster info | grep -q state:ok; do sleep 1; done"
+        done
+    depends_on:
+      redis-1: { condition: service_healthy }
+      redis-2: { condition: service_healthy }
+      redis-3: { condition: service_healthy }
+
+  iam:
+    <<: *service
+    build: { context: .., dockerfile: iam/Dockerfile }
+    environment:
+      <<: [*keys, *redis]
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/iam?sslmode=disable
+    ports: ["127.0.0.1:8080:8080"]
+
+  api-gateway:
+    <<: *service
+    build: { context: .., dockerfile: api-gateway/Dockerfile }
+    environment: { <<: [*keys, *iam, *kafka, *scylla] }
+    ports: ["127.0.0.1:8082:8080"]
+
+  message-writer:
+    <<: *service
+    build: { context: .., dockerfile: message-writer/Dockerfile }
+    environment: { <<: [*keys, *iam, *kafka, *redis, *scylla] }
+
+  receipt-writer:
+    <<: *service
+    build: { context: .., dockerfile: receipt-writer/Dockerfile }
+    environment: { <<: [*keys, *iam, *kafka, *redis, *scylla] }
+
+  ws-gateway:
+    <<: *service
+    build: { context: .., dockerfile: ws-gateway/Dockerfile }
+    environment:
+      <<: [*keys, *iam, *kafka, *redis]
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-//localhost}
+    ports: ["127.0.0.1:4000:4000"]
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.12.0@sha256:c3e9a1ee6bdaea3f912e59d6faf2acde71264fa6182823bdd4626dd67fbc3451
+    command: ["--kafka.server=kafka:9092", "--kafka.version=4.0.0"]
+    restart: on-failure:10
+    depends_on: { kafka: { condition: service_healthy } }
+
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    configs: [{ source: prometheus, target: /etc/prometheus/prometheus.yml }]
+    secrets: [metrics_key]
+    ports: ["127.0.0.1:9091:9090"]
+
+configs:
+  prometheus: { file: prometheus.yaml }
+
+secrets:
+  metrics_key: { environment: METRICS_API_KEY }
+
+networks:
+  default:
+    # Kafka and Redis send clients to these addresses, so they must not change.
+    ipam: { config: [{ subnet: 172.30.0.0/24, ip_range: 172.30.0.128/25 }] }

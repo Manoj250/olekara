@@ -1,0 +1,72 @@
+openapi: 3.0.3
+info:
+  title: olekara shared types
+  version: 1.0.0
+paths: {}
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+    serviceKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+  parameters:
+    ChatId:
+      name: chat_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    After:
+      name: after
+      in: query
+      description: The `next` value of the previous page.
+      schema: { $ref: "#/components/schemas/Id" }
+  responses:
+    Error:
+      description: The request failed.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Id:
+      type: string
+      format: uuid
+      pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+      description: UUIDv7, lowercase.
+      x-go-type: uuid.UUID
+      x-go-type-import: { path: uuid }
+    Error:
+      type: object
+      required: [code, message, retryable, request_id]
+      properties:
+        code: { type: string, example: CHAT_NOT_FOUND }
+        message: { type: string }
+        retryable: { type: boolean }
+        request_id: { type: string }
+    ChatKind:
+      type: string
+      enum: [direct, group, broadcast]
+    Chat:
+      type: object
+      required: [chat_id, kind, title, add_policy, created_at]
+      properties:
+        chat_id: { $ref: "#/components/schemas/Id" }
+        kind: { $ref: "#/components/schemas/ChatKind" }
+        title: { type: string }
+        add_policy: { $ref: "#/components/schemas/AddPolicy" }
+        created_at: { type: string, format: date-time }
+    AddPolicy:
+      type: string
+      enum: [admins, members]
+      description: Who may add people to a group.

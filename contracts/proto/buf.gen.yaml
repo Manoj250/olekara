@@ -1,0 +1,7 @@
+version: v2
+plugins:
+  - local: protoc-gen-go
+    out: ../../libs/go
+    opt: module=github.com/Manoj250/olekara/libs/go
+  - local: protoc-gen-elixir
+    out: ../../ws-gateway/lib/ws_gateway/proto

@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package olekara.chat.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/Manoj250/olekara/libs/go/events;events";
+
+message Message {
+  string msg_id = 1;
+  string chat_id = 2;
+  string sender_id = 3;
+  bytes payload = 4;
+  google.protobuf.Timestamp created_at = 5;
+  // Zero until go-consumer assigns it.
+  int64 seq = 6;
+}
+
+message Receipt {
+  string chat_id = 1;
+  string user_id = 2;
+  ReceiptKind kind = 3;
+  int64 seq = 4;
+}
+
+enum ReceiptKind {
+  RECEIPT_KIND_UNSPECIFIED = 0;
+  RECEIPT_KIND_DELIVERED = 1;
+  RECEIPT_KIND_READ = 2;
+}
+
+message ChatEvent {
+  oneof event {
+    Message message = 1;
+    Receipt watermark = 2;
+  }
+}
+
+message Notify {
+  string chat_id = 1;
+  int64 seq = 2;
+}
+
+message ControlEvent {
+  oneof event {
+    SessionRevoked session_revoked = 1;
+    AccessChanged access_changed = 2;
+  }
+}
+
+message SessionRevoked {
+  string session_id = 1;
+}
+
+message AccessChanged {
+  string chat_id = 1;
+}

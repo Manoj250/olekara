@@ -1,0 +1,12 @@
+[sqlfluff]
+dialect = postgres
+templater = placeholder
+max_line_length = 100
+rules = capitalisation, layout
+exclude_rules = layout.keyword_newline, layout.select_targets
+
+[sqlfluff:indentation]
+tab_space_size = 2
+
+[sqlfluff:templater:placeholder]
+param_regex = @(?P<param_name>\w+)

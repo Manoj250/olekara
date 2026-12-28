@@ -1,0 +1,11 @@
+package: gatewayapi
+output: ../../api-gateway/internal/gatewayapi/api.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  embedded-spec: true
+output-options:
+  skip-prune: true
+import-mapping:
+  common.yaml: github.com/Manoj250/olekara/libs/go/commonapi

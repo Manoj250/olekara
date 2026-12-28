@@ -1,0 +1,9 @@
+**
+!api-gateway/**
+!iam/**
+!libs/**
+!message-writer/**
+!receipt-writer/**
+!ws-gateway/**
+ws-gateway/_build
+ws-gateway/deps

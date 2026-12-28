@@ -1,0 +1,97 @@
+version: "2"
+
+linters:
+  default: all
+  disable:
+    - cyclop
+    - depguard
+    - exhaustruct
+    - exhaustruct_v5
+    - gocyclo
+    - godoclint
+    - godot
+    - gomodguard
+    - ireturn
+    - maintidx
+    - nlreturn
+    - noinlineerr
+    - varnamelen
+    - wsl
+    - wsl_v5
+  settings:
+    dupl:
+      threshold: 40
+    errcheck:
+      check-blank: true
+      check-type-assertions: true
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^(fmt\.Print.*|print|println)$
+          msg: log with slog
+        - pattern: ^time\.(Now|Sleep|Since|Until)$
+          msg: use the Clock port
+        - pattern: ^http\.(Get|Head|Post|PostForm|DefaultClient)$
+          msg: use a client with a timeout
+    funlen:
+      lines: 50
+      statements: 30
+    gocognit:
+      min-complexity: 12
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+    gomoddirectives:
+      replace-local: true
+      replace-allow-list: [github.com/gocql/gocql] # ScyllaDB's fork installs this way.
+    lll:
+      line-length: 100
+    mnd:
+      ignored-functions: ['^env\.(Number|Duration)$'] # The setting's name says what it is.
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    sloglint:
+      attr-only: true
+      context: all
+      static-msg: true
+    wrapcheck:
+      ignore-package-globs: [github.com/Manoj250/olekara/*]
+      ignore-interface-regexps: [^github.com/Manoj250/olekara]
+    tagliatelle:
+      case:
+        rules:
+          json: snake
+  exclusions:
+    rules:
+      - linters: [revive]
+        text: should have (a package )?comment
+      - path: (^|/)(main|config)\.go # Where every number gets its name and reason.
+        linters: [mnd]
+      - path: /http_public\.go # The generator fixes these signatures.
+        linters: [dupl]
+      - path: (e2e/chat_test\.go|(bus|chat|iam|iamclient)test/) # Suite cases are tests, not helpers.
+        linters: [thelper]
+      - path: e2e/ # Runs real processes in real time, and any surprise may end the test.
+        linters: [bodyclose, errcheck, forbidigo, forcetypeassert]
+      - path: (_test\.go|test/)
+        linters: [dupl, err113, funlen, gocognit, goconst, gosec, mnd]
+
+formatters:
+  enable:
+    - gci
+    - gofumpt
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/Manoj250/olekara)
+    gofumpt:
+      extra: { group-params: true, clothe-returns: true }
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

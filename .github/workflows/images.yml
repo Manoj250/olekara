@@ -1,0 +1,23 @@
+name: images
+
+on:
+  push:
+    paths-ignore: [docs/**, e2e/**, '*.md', TODO.csv]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [iam, api-gateway, message-writer, receipt-writer, ws-gateway]
+    env:
+      HADOLINT: hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker run --rm --interactive "$HADOLINT" < ${{ matrix.service }}/Dockerfile
+      - run: docker build --file ${{ matrix.service }}/Dockerfile .

@@ -1,0 +1,27 @@
+name: e2e
+
+on:
+  push:
+    paths-ignore: [docs/**, '*.md', TODO.csv]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: e2e/go.mod
+          cache-dependency-path: '**/go.sum'
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - run: mix deps.get --check-locked
+        working-directory: ws-gateway
+      - run: go test -v ./...
+        working-directory: e2e

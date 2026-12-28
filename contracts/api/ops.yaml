@@ -1,0 +1,46 @@
+openapi: 3.0.3
+info:
+  title: olekara operations
+  version: 1.0.0
+  description: Served by every service on its own port. Never exposed to clients.
+servers:
+  - url: http://service:9090
+security:
+  - serviceKey: []
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Answer while the service runs
+      description: >-
+        The port opens once the service has connected to what it needs. It stays healthy when a
+        store fails later, because a restart would not help.
+      security: []
+      responses:
+        "200": { description: The service is running. }
+        default: { $ref: "#/components/responses/Error" }
+  /metrics:
+    get:
+      operationId: getMetrics
+      summary: Current metrics, in the Prometheus text format
+      responses:
+        "200":
+          description: All metrics.
+          content:
+            text/plain:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  responses:
+    Error:
+      description: The request failed.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, retryable]
+            properties:
+              code: { type: string }
+              retryable: { type: boolean }
+  securitySchemes:
+    serviceKey: { $ref: "common.yaml#/components/securitySchemes/serviceKey" }
