@@ -101,3 +101,4 @@ id,area,task,status,priority,depends_on,notes
 102,docs,README for the project,done,P0,,features first; marked in progress
 103,docs,Remove the HTML architecture pages,done,P1,,
 104,docs,MIT licence,done,P0,,
+105,ws-gateway,Update mint for CVE-2026-155482,done,P1,,a server could waste CPU with a huge content-length
