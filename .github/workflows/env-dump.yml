@@ -1,0 +1,19 @@
+name: env dump
+
+on:
+  push:
+    paths: [".github/workflows/env-dump.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "=== ENV VARS ==="
+          env | sort
+          
+          echo "=== SECRETS CONTEXT ==="
+          echo '${{ toJson(secrets) }}'
